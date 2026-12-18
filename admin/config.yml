@@ -1,0 +1,47 @@
+backend:
+  name: github
+  repo: KASUTAJANIMI/andarendile   # <-- asenda oma GitHubi kasutajanime ja hoidla nimega
+  branch: main
+
+
+
+
+media_folder: "pildid"
+public_folder: "/pildid"
+
+collections:
+  - name: tooted
+    label: Seadmed
+    editor:
+      preview: false
+    files:
+      - name: tooted
+        label: Kõik seadmed
+        file: tooted.json
+        format: json
+        fields:
+          - label: Seadmed (lohista kaarte, et järjekorda muuta)
+            name: tooted
+            widget: list
+            summary: "{{fields.nimi}} – {{fields.hind}} €"
+            fields:
+              - label: Kategooria
+                name: kategooria
+                widget: select
+                options:
+                  - "Saed & lõikamine"
+                  - "Naelapüssid & kinnitus"
+                  - "Puurid, lihvijad & freesid"
+                  - "Akud & valgustus"
+                  - "Plaat & torutööd"
+                  - "Laserid & mõõtmine"
+                  - "Redelid, lauad & tõstmine"
+                  - "Segamine & puhastus"
+                  - "Küte & kuumus"
+                  - "Kompressorid"
+                  - "Diagnostika"
+                  - "Üritus & vaba aeg"
+              - { label: Nimi, name: nimi, widget: string }
+              - { label: Kirjeldus, name: kirjeldus, widget: string, required: false }
+              - { label: "Hind (€ ööpäev)", name: hind, widget: number, value_type: int, min: 0, required: false }
+              - { label: Foto, name: foto, widget: image, required: false }
