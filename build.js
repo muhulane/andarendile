@@ -5,12 +5,12 @@ const PHONE = "+372 5699 9594", PHONE_LINK = "+37256999594", EMAIL = "andarendil
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const slug = s => s.toLowerCase().replace(/[õö]/g, "o").replace(/ä/g, "a").replace(/ü/g, "u").replace(/š/g, "s").replace(/ž/g, "z").replace(/&/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const jsonld = o => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, "\\u003c")}</script>`;
-const today = new Date().toISOString().slice(0, 10);
+const hasTerms = fs.existsSync("tingimused.json");
 
 const raw = JSON.parse(fs.readFileSync("tooted.json", "utf8")).tooted;
 const cats = [...new Set(raw.map(d => d.kategooria))];
 const D = cats.flatMap(c => raw.filter(d => d.kategooria === c));
-const terms = JSON.parse(fs.readFileSync("tingimused.json", "utf8"));
+const terms = hasTerms ? JSON.parse(fs.readFileSync("tingimused.json", "utf8")) : [];
 const tpl = fs.readFileSync("index.html", "utf8");
 const css = tpl.match(/<style>[\s\S]*?<\/style>/)[0];
 const fontsLink = tpl.match(/<link rel="stylesheet" href="https:\/\/fonts\.googleapis[^>]*>/)[0];
@@ -37,7 +37,7 @@ const FAQ = [
   ["Kuidas rendi broneerida?", `Helista ${PHONE} või kirjuta ${EMAIL}. Kinnitame seadme saadavuse ja leppime kokku kättesaamise aja.`],
   ["Mida te rendite?", `Rendime ehitus-, remondi- ja aiatööriistu, mõõteseadmeid ning üritusvarustust. Kategooriad: ${cats.join(", ")}.`],
   ["Kas rendi eest tuleb maksta tagatisraha?", "Rendileandjal on õigus tagatisraha nõuda. Täpsemad tingimused leiad renditingimustest."],
-  ["Kes vastutab seadme eest rendiperioodil?", "Rendiperioodi jooksul vastutab seadme kaotsimineku, hävimise ja kahjustumise eest rentnik, välja arvatud normaalne kulumine. Vt renditingimuste peatükki 9."]
+  ["Kes vastutab seadme eest rendiperioodil?", "Rendiperioodi jooksul vastutab seadme kaotsimineku, hävimise ja kahjustumise eest rentnik, välja arvatud normaalne kulumine. Täpsemad tingimused küsi enne rentimist."]
 ];
 
 const card = d => {
@@ -48,8 +48,8 @@ const card = d => {
 const product = (d, i) => {
   const p = { "@type": "Product", name: d.nimi, category: d.kategooria };
   if (d.kirjeldus) p.description = d.kirjeldus;
-  if (d.foto) p.image = SITE + d.foto;
-  if (d.hind != null && d.hind !== "") p.offers = { "@type": "Offer", price: String(d.hind), priceCurrency: "EUR", availability: "https://schema.org/InStock", seller: { "@id": SITE + "/#business" }, priceSpecification: { "@type": "UnitPriceSpecification", price: d.hind, priceCurrency: "EUR", unitCode: "DAY", unitText: "ööpäev" } };
+  if (d.foto) p.image = new URL(d.foto, SITE).href;
+  if (d.hind != null && d.hind !== "") p.offers = { "@type": "Offer", price: String(d.hind), priceCurrency: "EUR", businessFunction: "http://purl.org/goodrelations/v1#LeaseOut", seller: { "@id": SITE + "/#business" }, priceSpecification: { "@type": "UnitPriceSpecification", price: d.hind, priceCurrency: "EUR", unitCode: "DAY", unitText: "ööpäev" } };
   return { "@type": "ListItem", position: i + 1, item: p };
 };
 const crumbs = items => ({ "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: items.map(([n, u], i) => ({ "@type": "ListItem", position: i + 1, name: n, item: SITE + u })) });
@@ -59,7 +59,7 @@ const business = {
   "@context": "https://schema.org", "@type": "LocalBusiness", "@id": SITE + "/#business",
   name: "Anda Rendile", legalName: "Rania OÜ", url: SITE + "/", inLanguage: "et", knowsLanguage: "et",
   description: "Ehitus-, remondi- ja aiatööriistade, mõõteseadmete ning üritusvarustuse rent Muhu saarel.",
-  telephone: PHONE, email: EMAIL, image: SITE + "/og.jpg", logo: SITE + "/favicon.svg", priceRange: "5–100 €",
+  telephone: PHONE, email: EMAIL, image: SITE + "/og.jpg", logo: SITE + "/favicon.svg", priceRange: `Alates ${minPrice} € ööpäev`,
   openingHoursSpecification: [{ "@type": "OpeningHoursSpecification", dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], opens: "09:00", closes: "17:00" }],
   address: { "@type": "PostalAddress", addressLocality: "Külasema", addressRegion: "Saare maakond", addressCountry: "EE" },
   areaServed: [{ "@type": "AdministrativeArea", name: "Muhu vald" }, { "@type": "Country", name: "Eesti" }],
@@ -89,6 +89,8 @@ let sx=0;lb.addEventListener("touchstart",e=>{sx=e.touches[0].clientX},{passive:
 // ---- avaleht
 let home = tpl
   .replace("<!--JSONLD-->", [business, website, itemList("Rendiks olevad seadmed", D), faqLd].map(jsonld).join("\n"))
+  .replaceAll("<!--MINPRICE-->", String(minPrice))
+  .replace("<!--COUNT-->", String(D.length))
   .replace("<!--ABOUT-->", esc(about))
   .replace("<!--LIGHTBOX-->", LB)
   .replace("<!--PRODUCTS-->", D.map(card).join(""))
@@ -105,7 +107,7 @@ function shell({ title, desc, path, body, ld = [], noindex = false }) {
 <title>${esc(title)}</title><meta name="description" content="${esc(desc)}">
 <link rel="canonical" href="${SITE}${path}"><meta name="robots" content="${noindex ? "noindex,follow" : "index,follow,max-image-preview:large"}"><meta name="theme-color" content="#faf7f2">
 <meta property="og:type" content="website"><meta property="og:locale" content="et_EE"><meta property="og:site_name" content="Anda Rendile"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${SITE}${path}"><meta property="og:image" content="${SITE}/og.jpg"><meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="manifest" href="/site.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 ${ld.map(jsonld).join("\n")}
 ${css}
@@ -117,18 +119,19 @@ const crumbHtml = (...parts) => `<nav class="crumbs" aria-label="Asukoht"><a hre
 for (const c of cats) {
   const items = D.filter(d => d.kategooria === c);
   const names = items.map(d => d.nimi);
-  const pr = items.map(d => Number(d.hind)).filter(n => n > 0), mp = pr.length ? Math.min(...pr) : minPrice;
-  const intro = `${h1Of(c)} Muhu saarel. Valikus on ${items.length} ${items.length === 1 ? "seade" : "seadet"}, näiteks ${list3(names.slice(0, 3))}. Rent ööpäevaks alates ${mp} € (hindadele käibemaksu ei lisandu), transport Muhu piires 20 €.`;
+  const pr = items.map(d => Number(d.hind)).filter(n => n > 0), mp = pr.length ? Math.min(...pr) : null;
+  const priceSummary = mp === null ? "Hind küsimisel" : `Rent ööpäevaks alates ${mp} €`;
+  const intro = `${h1Of(c)} Muhu saarel. Valikus on ${items.length} ${items.length === 1 ? "seade" : "seadet"}, näiteks ${list3(names.slice(0, 3))}. ${priceSummary}. Transport Muhu piires 20 €.`;
   const path = `/rent/${slug(c)}/`;
   pages[path] = shell({
     title: `${h1Of(c)} Muhus | Anda Rendile`,
-    desc: `${h1Of(c)} Muhus: ${list3(names.slice(0, 3))}. Alates ${mp} € ööpäev. Anda Rendile, Külasema. Tel ${PHONE}.`.slice(0, 300),
+    desc: `${h1Of(c)} Muhus: ${list3(names.slice(0, 3))}. ${priceSummary}. Külasema, Muhu.`,
     path,
     ld: [crumbs([["Avaleht", "/"], ["Rent", "/#rent"], [c, path]]), itemList(h1Of(c), items)],
     body: `<div class="wrap">${crumbHtml(`<a href="/#rent">Rent</a>`, esc(c))}<div class="sec-t" style="margin-top:40px"><div class="eyebrow">Muhu saar · rent</div><h1 class="serif" style="font-size:clamp(34px,5vw,56px);margin:8px 0 0;font-weight:400">${esc(h1Of(c))} Muhus</h1><p style="max-width:680px;margin:14px auto 0;color:var(--mute)">${esc(intro)}</p></div><div class="grid">${items.map(card).join("")}</div><div class="sec-t" style="margin-top:80px"><h2>Teised kategooriad</h2></div><div class="catlinks">${catLinks(c)}</div></div>${contact}`
   });
 }
-const docHtml = terms.map(([t, txt]) => "<h3>" + esc(t) + "</h3>" + txt.split("\n").map(l => {
+const docHtml = !hasTerms ? `<p>Kehtivate renditingimuste saamiseks helista <a href="tel:${PHONE_LINK}">${PHONE}</a> või kirjuta <a href="mailto:${EMAIL}">${EMAIL}</a>.</p>` : terms.map(([t, txt]) => "<h3>" + esc(t) + "</h3>" + txt.split("\n").map(l => {
   const m = l.match(/^(\d+(?:\.\d+)*\.?)\s+([\s\S]*)$/);
   const d = m ? m[1].replace(/\.$/, "").split(".").length - 2 : 0;
   return `<p style="margin-left:${Math.max(d, 0) * 22}px"><b>${m ? m[1] : ""}</b>${esc(m ? m[2] : l)}</p>`;
@@ -137,6 +140,7 @@ pages["/renditingimused/"] = shell({
   title: "Renditingimused – seadmete rendi üldtingimused | Anda Rendile",
   desc: "Anda Rendile seadmete rendi üldtingimused: rendiperiood, renditasu, tagatisraha, tagastamine, vastutus ja lepingu lõpetamine.",
   path: "/renditingimused/",
+  noindex: !hasTerms,
   ld: [crumbs([["Avaleht", "/"], ["Renditingimused", "/renditingimused/"]]), { "@context": "https://schema.org", "@type": "WebPage", name: "Seadmete rendi üldtingimused", url: SITE + "/renditingimused/", inLanguage: "et", isPartOf: { "@id": SITE + "/#website" }, about: { "@id": SITE + "/#business" } }],
   body: `<div class="wrap">${crumbHtml("Renditingimused")}<div class="sec-t" style="margin-top:40px"><div class="eyebrow">Rania OÜ</div><h1 class="serif" style="font-size:clamp(34px,5vw,52px);margin:8px 0 0;font-weight:400">Seadmete rendi üldtingimused</h1></div><div class="doc">${docHtml}</div></div>`
 });
@@ -167,7 +171,7 @@ ${about}
 
 ## Lehed
 - [Avaleht ja kõik seadmed](${SITE}/)
-- [Renditingimused](${SITE}/renditingimused/)
+${hasTerms ? `- [Renditingimused](${SITE}/renditingimused/)` : ""}
 ${cats.map(c => `- [${h1Of(c)}](${SITE}/rent/${slug(c)}/)`).join("\n")}
 - [Täielik tekst AI-le](${SITE}/llms-full.txt)
 `);
@@ -182,13 +186,15 @@ ${FAQ.map(([q, a]) => `**${q}** ${a}`).join("\n\n")}
 ${cats.map(c => `### ${h1Of(c)} (${SITE}/rent/${slug(c)}/)\n` + D.filter(d => d.kategooria === c).map(d => `- ${d.nimi}${d.kirjeldus ? " – " + d.kirjeldus : ""}${d.hind != null && d.hind !== "" ? ": " + d.hind + " €" : ""}`).join("\n")).join("\n\n")}
 
 ## Seadmete rendi üldtingimused
-${terms.map(([t, txt]) => `### ${t}\n${txt}`).join("\n\n")}
+${hasTerms ? terms.map(([t, txt]) => `### ${t}\n${txt}`).join("\n\n") : "Kehtivad renditingimused küsi enne rentimist."}
 `);
 const bots = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-SearchBot", "Claude-User", "PerplexityBot", "Google-Extended", "Applebot", "Bingbot"];
 put("/robots.txt", `User-agent: *\nAllow: /\nDisallow: /admin/\n\n${bots.map(b => `User-agent: ${b}\nAllow: /\nDisallow: /admin/\n`).join("\n")}\nSitemap: ${SITE}/sitemap.xml\n`);
-const urls = [["/", "1.0"], ["/renditingimused/", "0.4"], ...cats.map(c => [`/rent/${slug(c)}/`, "0.8"])];
-const imgs = D.filter(d => d.foto).map(d => `<image:image><image:loc>${SITE}${esc(d.foto)}</image:loc><image:title>${esc(d.nimi)}</image:title></image:image>`).join("");
-put("/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${urls.map(([u, p]) => `<url><loc>${SITE}${u}</loc><lastmod>${today}</lastmod><priority>${p}</priority>${u === "/" ? imgs : ""}</url>`).join("\n")}\n</urlset>\n`);
+const urls = [["/", D], ...cats.map(c => [`/rent/${slug(c)}/`, D.filter(d => d.kategooria === c)])];
+if (hasTerms) urls.push(["/renditingimused/", []]);
+const sitemapImages = items => [...new Set(items.map(d => d.foto).filter(Boolean))]
+  .map(photo => `<image:image><image:loc>${esc(new URL(photo, SITE).href)}</image:loc></image:image>`).join("");
+put("/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${urls.map(([path, items]) => `<url><loc>${SITE}${path}</loc>${sitemapImages(items)}</url>`).join("\n")}\n</urlset>\n`);
 for (const f of ["tooted.json", "favicon.svg", "og.jpg", "site.webmanifest", "apple-touch-icon.png"]) if (fs.existsSync(f)) fs.copyFileSync(f, "dist/" + f);
 for (const d of ["pildid", "admin"]) if (fs.existsSync(d)) fs.cpSync(d, "dist/" + d, { recursive: true });
 console.log(`Valmis: ${D.length} seadet, ${Object.keys(pages).length + 1} lehte → dist/`);
